@@ -1,0 +1,12 @@
+__pycache__/
+*.pt
+*.pth
+*.safetensors
+*.npz
+*.zst
+.env*
+*.key
+*.pem
+.DS_Store
+*.log
+.venv/

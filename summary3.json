@@ -1,0 +1,42 @@
+{
+  "previous": {
+    "rate": 4275.609676282093,
+    "n": 30000,
+    "loss": 0,
+    "gradient": 0,
+    "allocated": 2758.0634765625,
+    "pass_limits": true
+  },
+  "affinity": {
+    "rate": 4328.165676695126,
+    "n": 30000,
+    "loss": 0.00034046173095703125,
+    "gradient": 0.004808185156434774,
+    "allocated": 2780.4072265625,
+    "pass_limits": true
+  },
+  "affinity_square": {
+    "rate": 4380.972013225339,
+    "n": 30000,
+    "loss": 0.0002512931823730469,
+    "gradient": 0.005437399726361036,
+    "allocated": 2779.68359375,
+    "pass_limits": true
+  },
+  "affinity_square_vote": {
+    "rate": 4417.77079523438,
+    "n": 30000,
+    "loss": 0.0003342628479003906,
+    "gradient": 0.005317022558301687,
+    "allocated": 2798.4814453125,
+    "pass_limits": true
+  },
+  "reference": {
+    "rate": 4309.901019276048,
+    "n": 30000,
+    "loss": 0.000339508056640625,
+    "gradient": 0.00506334425881505,
+    "allocated": 2827.1787109375,
+    "pass_limits": true
+  }
+}

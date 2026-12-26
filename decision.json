@@ -1,0 +1,21 @@
+{
+  "frozen_limits": true,
+  "stock_ratio": 2.3009676039415683,
+  "stock_range": [
+    2.067170668438589,
+    2.6062861504563224
+  ],
+  "previous_ratio": 1.0234891240100623,
+  "previous_range": [
+    1.015231460549195,
+    1.0315132062178436
+  ],
+  "order_ratios": [
+    1.0149729831858525,
+    1.0320776094194994
+  ],
+  "wins": 11,
+  "matched_bins": 12,
+  "target": 2.5,
+  "promote": true
+}
