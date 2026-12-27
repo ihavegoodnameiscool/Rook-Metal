@@ -1,10 +1,47 @@
-![Rook Metal 12 — Searchless chess on NVIDIA GPUs](docs/rook-metal.svg)
+![Rook Metal — PyTorch training tools](docs/rook-metal.svg)
+
+# Rook Metal
+
+Train a PyTorch model with your own data and loss. The standalone package includes a training loop, checkpoint recovery, variable-length batching and an optional fused CUDA SwiGLU operator. It works without chess data, weights or Rook Desk.
+
+[Training guide](docs/training.md) · [Runnable example](examples/train.py) · [Tests](tests/test_api.py) · [Rook chess model](https://github.com/ihavegoodnameiscool/Rook)
+
+## First run
+
+Use Python 3.10+ in a fresh environment. The example learns a binary classifier from generated data on CPU or CUDA.
+
+```bash
+git clone https://github.com/ihavegoodnameiscool/Rook-Metal.git
+cd Rook-Metal
+python -m pip install .
+python examples/train.py --save demo.pt
+python examples/train.py --resume demo.pt --steps 20
+```
+
+For your own model, pass a module and a function that returns a scalar loss. The [complete example](docs/training.md) shows how to plug in a DataLoader, choose an optimizer and validate.
+
+```python
+from rook_metal import Trainer
+
+trainer = Trainer(model, loss_fn, device="auto", clip_norm=1.0)
+for batch in loader:
+    loss = trainer.train_step(batch)
+trainer.save("model.pt")
+```
+
+## Rook 1.0 progress
+
+**27 December 2026 · Training in progress.** The separate chess-specific Metal 13 backend passed a frozen 600,000-position rehearsal. The live 180M-position run passed 30M positions at roughly 3,785 positions/s on an 8 GB RTX 5060 Ti, including optimizer updates and checkpointing. This is an interim observation. Final throughput and chess scores are pending.
+
+The public package is an independent interface. The archived Metal 12 measurements below apply only to Rook's specialized chess workload. They do not predict speedups for arbitrary networks.
+
+## Metal 12 research archive
 
 Rook scores legal moves from a single chess position without a search tree. **Metal** is its experimental CUDA backend for PyTorch. It packs boards by move count and uses custom forward and backward kernels to reduce the work spent on padding, masks and intermediate tensors.
 
 [Benchmark report](benchmarks/REPORT.md) · [GPU profile](benchmarks/PROFILE.md) · [Methods](benchmarks/METHODS.md) · [Model source](src/) · [CUDA kernels](src/fast.cu)
 
-## How fast is it?
+## Frozen replay performance
 
 **4,438 positions per second** on an 8 GB RTX 5060 Ti, measured with a frozen 939,451-parameter model. Each pass replayed the same 60,000 positions in batches of 500.
 
@@ -55,4 +92,4 @@ The validator checks worker hashes, recorded checkpoint identity, profile consis
 
 ## Release scope
 
-This repository contains the model and backend source, benchmark workers and archived measurements. The original workers depend on a Windows CUDA environment, training data, weights and machine-specific plans that are outside this release. The repository alone cannot launch training or play a game.
+This repository contains the model and backend source, benchmark workers and archived measurements. The original workers depend on a Windows CUDA environment, training data, weights and machine-specific plans that are outside this release. Use the standalone package above for new training projects. The archived workers remain research artifacts.

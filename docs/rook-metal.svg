@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="306" viewBox="0 0 1200 306" role="img" aria-labelledby="title">
-<title id="title">Rook Metal 12 · Searchless chess on CUDA</title>
+<title id="title">Rook Metal · PyTorch tools</title>
 <defs>
 <linearGradient id="bg"><stop stop-color="#0a1020"/><stop offset="1" stop-color="#102d39"/></linearGradient>
 <linearGradient id="piece" x2=".65" y2="1"><stop stop-color="#eafffa"/><stop offset="1" stop-color="#58e2ba"/></linearGradient>
@@ -10,9 +10,9 @@
 <path d="M590 0h590q20 0 20 20v266q0 20-20 20H590z" fill="url(#board)"/>
 <rect x="590" width="320" height="306" fill="url(#fade)"/>
 <g font-family="Verdana,DejaVu Sans,sans-serif">
-<text x="68" y="67" fill="#6ff1cd" font-size="19" letter-spacing="5">CHESS   /   CUDA   /   12</text>
+<text x="68" y="67" fill="#6ff1cd" font-size="19" letter-spacing="5">PYTORCH   /   CUDA</text>
 <text x="61" y="176" font-size="96" font-weight="bold" letter-spacing="-5" fill="#f4f8ff">Rook <tspan fill="#77f5cf">Metal</tspan></text>
-<text x="68" y="242" font-size="29" fill="#c0cfdf">Searchless chess on NVIDIA GPUs</text></g>
+<text x="68" y="242" font-size="29" fill="#c0cfdf">Training tools for your own models</text></g>
 <g fill="none" stroke="#60d2be" stroke-width="2" opacity=".55"><path d="M696 210h94l57-57h92M770 84h46l38 38h80M946 230h120l37-37h56"/><circle cx="690" cy="210" r="6"/><circle cx="764" cy="84" r="6"/><circle cx="1165" cy="193" r="6"/></g>
 <g transform="translate(892 46)" fill="url(#piece)"><path d="M8 0h34v28h24V0h36v28h24V0h34v54l-24 18H32L8 54zM35 80h98l8 70H27zM24 158h120l15 19H9zM0 185h168v24H0z"/><path d="M105 80h28l8 70h-36z" fill="#168f80" opacity=".45"/></g>
 </svg>
