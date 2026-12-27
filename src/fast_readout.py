@@ -1,10 +1,10 @@
 from accord_base import Net,describe,pick,confidence,torch,F
-def forward(self,b,a,info,training_parts,mod,mode):
+def forward(self,b,a,info,training_parts,mod,mode,context=None):
     if info is None:info=describe(b,a,b.device)
     ids,x,bits=info
     import fast_board
     fn=fast_board.forward if mode not in ('shared','decode') else Net.forward
-    dense,value,z,traces=fn(self,b,a,tokens=True,actions=ids)
+    dense,value,z,traces=context if context is not None else fn(self,b,a,tokens=True,actions=ids)
     index=ids.clamp_min(0)
     valid=ids>=0
     n,m=ids.shape

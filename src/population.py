@@ -1,2 +1,1 @@
-# Provisional. Recompute with sealed 180M counts.
-POPULATION={'rows': 30150000, 'middle': 2778274, 'regular': 0.9520470008357957, 'boosted': 1.4724358914926416}
+POPULATION={'rows': 180000000, 'middle': 18124591, 'regular': 0.9478328519635252, 'boosted': 1.465918288846788}

@@ -1146,3 +1146,85 @@ extern "C" __global__ void chess_dmom56(int n,const unsigned char* b,const bf* x
 extern "C" __global__ void chess_mom128(int n,const unsigned char* b,const bf* x,const bf* y,bf* u,bf* v){ledger12::fwd<128>(n,b,x,y,u,v);}
 
 extern "C" __global__ void chess_dmom128(int n,const unsigned char* b,const bf* x,const bf* y,bf* u,bf* v){ledger12::bwd<128>(n,b,x,y,u,v);}
+
+// Rook Metal 13. Recover inverse RMS in the same warp that consumes it.
+// A block processes eight complete rows. Host validation excludes partial blocks.
+extern "C" __global__ void residual13(int n,const float* x,const float* w,
+        const float* skip,const bf* dy,float* dx,bf* du,float* dw){
+    __shared__ float part[8][96];
+    int row=blockIdx.x*8+(threadIdx.x>>5), lane=threadIdx.x&31;
+    float a[3],d[3],ss=0,dot=0;
+    #pragma unroll
+    for(int k=0;k<3;k++){
+        int j=lane+32*k,i=row*96+j;
+        a[k]=x[i];d[k]=fp(dy[i])*w[j];
+        ss+=a[k]*a[k];dot+=a[k]*d[k];
+    }
+    float inv=rsqrtf(sum32(ss)/96.f+1.e-5f);
+    dot=sum32(dot)*inv*inv/96.f;
+    #pragma unroll
+    for(int k=0;k<3;k++){
+        int j=lane+32*k,i=row*96+j;
+        part[threadIdx.x>>5][j]=fp(dy[i])*a[k]*inv;
+        float v=skip[i]+inv*(d[k]-a[k]*dot);
+        dx[i]=v;du[i]=pack(v);
+    }
+    __syncthreads();
+    if(threadIdx.x<96){
+        float v=0;
+        #pragma unroll
+        for(int k=0;k<8;k++)v+=part[k][threadIdx.x];
+        dw[blockIdx.x*96+threadIdx.x]=v;
+    }
+}
+extern "C" __global__ void norm_pool13(int n,const float* x,const float* w,
+        const bf* dy,const float* dm,float* dx,float* dw){
+    __shared__ float part[8][96];
+    int row=blockIdx.x*8+(threadIdx.x>>5),lane=threadIdx.x&31;
+    float a[3],d[3],ss=0,dot=0;
+    #pragma unroll
+    for(int k=0;k<3;k++){
+        int j=lane+32*k,i=row*96+j;
+        float g=fp(dy[i])+dm[row*4+j/24]/24.f;
+        a[k]=x[i];d[k]=g*w[j];
+        ss+=a[k]*a[k];dot+=a[k]*d[k];
+        part[threadIdx.x>>5][j]=g*a[k];
+    }
+    float inv=rsqrtf(sum32(ss)/96.f+1.e-5f);
+    dot=sum32(dot)*inv*inv/96.f;
+    #pragma unroll
+    for(int k=0;k<3;k++){
+        int j=lane+32*k;
+        part[threadIdx.x>>5][j]*=inv;
+        dx[row*96+j]=inv*(d[k]-a[k]*dot);
+    }
+    __syncthreads();
+    if(threadIdx.x<96){
+        float v=0;
+        #pragma unroll
+        for(int k=0;k<8;k++)v+=part[k][threadIdx.x];
+        dw[blockIdx.x*96+threadIdx.x]=v;
+    }
+}
+extern "C" __global__ void token_qkv13(int n,const bf* x,const float* qw,const float* kw,
+        const bf* dq,const bf* dk,const bf* dv,bf* dx,float* dw){
+    __shared__ float part[8][48];
+    int warp=threadIdx.x>>5,h=blockIdx.x*8+warp,j=threadIdx.x&31;
+    int src=(h>>2)*288+(h&3)*24+j,dst=h*24+j;
+    float a=0,b=0,g=0,f=0;
+    if(j<24){a=fp(x[src]);b=fp(x[src+96]);g=fp(dq[dst]);f=fp(dk[dst]);}
+    float r=j<24?g*qw[j]:0,s=j<24?f*kw[j]:0;
+    float u=rsqrtf(sum32(a*a)/24.f+1.e-5f),v=rsqrtf(sum32(b*b)/24.f+1.e-5f);
+    float da=sum32(r*a)*u*u/24.f,db=sum32(s*b)*v*v/24.f;
+    if(j<24){
+        dx[src]=pack(u*(r-a*da));dx[src+96]=pack(v*(s-b*db));dx[src+192]=dv[dst];
+        part[warp][j]=g*a*u;part[warp][j+24]=f*b*v;
+    }
+    __syncthreads();
+    if(threadIdx.x<48){
+        float v=0;
+        #pragma unroll
+        for(int i=0;i<8;i++)v+=part[i][threadIdx.x];
+        dw[blockIdx.x*48+threadIdx.x]=v;
+    }
+}

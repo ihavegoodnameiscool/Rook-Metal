@@ -37,7 +37,7 @@ def worker(seed,kind):
         result=trainer.train(kind,dataset.plan()["total"],500,out,report,stop,state_dir=H/'private',seed=seed,revision=signature)
         if not result.startswith('Complete'):raise InterruptedError()
     metrics=verify(kind,signature)
-    write(out/'done.json',dict(kind=kind,seed=seed,revision=signature,weights=metrics['checkpoint'],files={n:dataset.digest(out/n) for n in ('metrics.json','solutions.json','dataset.json')}))
+    write(out/'done.json',dict(kind=kind,seed=seed,revision=signature,weights=metrics['checkpoint'],files={n:dataset.digest(out/n) for n in ('metrics.json','solutions.json','failures.json','solve-report.json','dataset.json','development-secondary.json','diagnostic-ema003.safetensors')}))
     report(f"Complete. DeepMind {metrics['puzzles']:.2%}",1)
 
 def verify(kind,signature):
@@ -47,6 +47,12 @@ def verify(kind,signature):
     metrics=json.loads((out/'metrics.json').read_text())
     expected=dataset.TOTAL
     if meta['arm']!=kind or meta['seed']!=0 or meta['revision']!=signature or metrics['updates']!=expected//500 or metrics['examples']!=expected or metrics['epochs']!=1 or metrics['checkpoint']!=dataset.digest(out/'model.safetensors'):raise RuntimeError('Invalid result')
+    import secondary
+    info=metrics['secondary']
+    if (info['file']!=secondary.NAME or info['rate']!=secondary.RATE or
+        info['step']!=expected//500 or info['first']!=metrics['average_from'] or
+        info['sha256']!=dataset.digest(out/secondary.NAME)):
+        raise RuntimeError('Invalid secondary average')
     return metrics
 
 def telemetry():

@@ -4,7 +4,7 @@
 
 Train a PyTorch model with your own data and loss. The standalone package includes a training loop, checkpoint recovery, variable-length batching and an optional fused CUDA SwiGLU operator. It works without chess data, weights or Rook Desk.
 
-[Training guide](docs/training.md) · [Runnable example](examples/train.py) · [Tests](tests/test_api.py) · [Rook chess model](https://github.com/ihavegoodnameiscool/Rook)
+[Metal 13 results](#metal-13--why-we-gave-up-11-of-replay-speed) · [Training guide](docs/training.md) · [Runnable example](examples/train.py) · [Tests](tests/test_api.py) · [Rook chess model](https://github.com/ihavegoodnameiscool/Rook)
 
 ## First run
 
@@ -29,19 +29,49 @@ for batch in loader:
 trainer.save("model.pt")
 ```
 
+## Metal 13 · Why we gave up 11% of replay speed
+
+The average loss looked close even when the gradients disagreed. On the worst Metal 12 batch, the relative gradient error reached **10.31%**. Every batch stayed below our absolute loss tolerance of 0.005, yet **43 of 120** exceeded our gradient limit. Checking loss alone would have missed all 43.
+
+We replayed 60,000 positions on an RTX 5060 Ti with the same frozen checkpoint. Stock PyTorch was the numerical reference.
+
+| Chess backend | Positions/s | Peak relative gradient error | Failed batches | Changed top moves vs stock |
+|:--|--:|--:|--:|--:|
+| Stock PyTorch | 3,339 | Reference | — | — |
+| Metal 12 | 7,187 | 10.311% | 43 / 120 | 149 / 15,000 |
+| **Metal 13** | **6,377** | **1.816%** | **0 / 120** | **14 / 15,000** |
+
+**The tradeoff** was 11.3% lower throughput than Metal 12 and 74 MiB more peak allocation. Metal 13 still ran at **1.91× stock**. All 14 changed choices were close calls, with a gap of at most 0.1 between the top two stock logits.
+
+### What changed
+
+- [Keep the board network in its original batch order](src/tuned.py). Only the move readout groups positions by legal move count.
+- [Use PyTorch attention on the forward pass](src/edge64.py). Keep the fused edge bias and custom backward pass. Restoring attention alone reduced the peak error on an early ten-batch probe from 7.65% to 4.17%, still above the 3% limit.
+- [Preserve forward rounding](src/stable13.py) for normalization and gating. [CUDA kernels](src/fast.cu) recompute local derivatives during backpropagation. Exchange calculations use reference arithmetic.
+
+The replay excludes optimizer steps, disk reads and checkpoint writes. It measures numerical agreement and speed. Whether the change improves playing strength requires a separate training comparison. The chess backend in [src](src/) has fixed shapes and a dedicated [trainer](src/trainer.py). The general-purpose Python package above uses its own training loop.
+
+[Full protocol and measurements](benchmarks/metal13/REPORT.md) · [Raw timing run](benchmarks/metal13/g.json) · [Precision baseline](benchmarks/metal13/d.json)
+
+Recompute the table from the repository root with Python 3.10+ on any CPU.
+
+```bash
+python benchmarks/metal13/verify.py
+```
+
 ## Rook 1.0 progress
 
-**27 December 2026 · Training in progress.** The separate chess-specific Metal 13 backend passed a frozen 600,000-position rehearsal. The live 180M-position run passed 30M positions at roughly 3,785 positions/s on an 8 GB RTX 5060 Ti, including optimizer updates and checkpointing. This is an interim observation. Final throughput and chess scores are pending.
-
-The public package is an independent interface. The archived Metal 12 measurements below apply only to Rook's specialized chess workload. They do not predict speedups for arbitrary networks.
+**27 December 2026 · Training in progress.** Rook 1.0 passed 53.9M of 180M positions at roughly 3,716 positions/s on an 8 GB RTX 5060 Ti using Metal 13. This interim rate includes optimizer steps and checkpointing. Final puzzle and match results are pending.
 
 ## Metal 12 research archive
 
 Rook scores legal moves from a single chess position without a search tree. **Metal** is its experimental CUDA backend for PyTorch. It packs boards by move count and uses custom forward and backward kernels to reduce the work spent on padding, masks and intermediate tensors.
 
-[Benchmark report](benchmarks/REPORT.md) · [GPU profile](benchmarks/PROFILE.md) · [Methods](benchmarks/METHODS.md) · [Model source](src/) · [CUDA kernels](src/fast.cu)
+[Benchmark report](benchmarks/REPORT.md) · [GPU profile](benchmarks/PROFILE.md) · [Methods](benchmarks/METHODS.md) · [Metal 12 source](https://github.com/ihavegoodnameiscool/Rook-Metal/tree/44c89ea7033419bae31afb45850236dc97b75d63/src)
 
-## Frozen replay performance
+### Earlier frozen replay performance
+
+This older benchmark used a different replay protocol. Use the matched comparison above to compare versions.
 
 **4,438 positions per second** on an 8 GB RTX 5060 Ti, measured with a frozen 939,451-parameter model. Each pass replayed the same 60,000 positions in batches of 500.
 
@@ -55,7 +85,7 @@ Metal 12 beat Metal 10 in **11 of 12** matched timing windows and used **102 MiB
 
 > The timer covers input staging, forward and backward passes, and safety checks. It excludes optimizer updates, archive reads and checkpoint writes. These results measure replay speed. Playing strength and full training time remain open questions.
 
-## Inside the move predictor
+### Inside the move predictor
 
 A chess position might have one legal reply or more than a hundred. Rook groups a batch into widths of 40, 56 and 128 moves, then restores the original position order before evaluating the loss. [The dispatcher](src/metal_backend.py) falls back to ordinary execution when a batch exceeds capacity.
 
@@ -68,11 +98,11 @@ A chess position might have one legal reply or more than a hundred. Rook groups 
 
 The [integrated readout](src/fast_readout.py) shows where these kernels enter the model. The standalone files above isolate the Metal 12 changes for review.
 
-## Did the preferred move change?
+### Did the preferred move change?
 
 On 8,000 separate verification positions, Metal 12 and Metal 10 picked different moves **twice** in the first comparison and **five times** in the repeat. Metal 12 differed from stock on 66 positions. In each comparison, every disagreement occurred when the reference model’s top two moves were within 0.1 logit. [See all comparisons](benchmarks/REPORT.md#legal-move-agreement).
 
-## Explore the results locally
+### Explore the results locally
 
 Open [dashboard.html](benchmarks/dashboard.html) from a downloaded copy to explore timing windows, GPU intervals and move agreement. The dashboard runs offline.
 

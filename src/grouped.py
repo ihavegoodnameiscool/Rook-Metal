@@ -246,7 +246,7 @@ def objective(outputs,ids,move,p,v,labels,extra,panels,pressure,sequence,stamp,f
     strongest=local.masked_fill(same[:,:,0],-1e4).amax(1)
     rank=F.softplus(strongest-winner.squeeze(1)+.50)*proof
     independent=-(proposal.log_softmax(-1)*policy).sum(-1)
-    phase,order,eligible=terms(b,v,history,panels,mate,move,ok,winner,rivals)
+    phase,order,eligible=terms(b,v,history,panels,mate,move,ok,winner,rivals,quiet=quiet)
     main=focus*(.60*support+.25*full+.15*independent+.16*rank)
     primary=(phase*main+.20*aux+order).mean()
     if metrics is not None:

@@ -99,6 +99,9 @@ class Piece(torch.autograd.Function):
             return None,hot.T@d.reshape(-1,96).float()
 
 def board_block(mod,mode):
+    if getattr(mod,'stable13',False):
+        import stable13
+        return stable13.block(mod)
     import layers
     def block(self,x,templates,extra):
         edges,gain=extra
@@ -133,11 +136,23 @@ def compact(net,b,a,info,mod,mode):
     inverse=torch.argsort(order)
     splits=plan(mode)
     chunks=[]
+    trunk=None
+    if getattr(mod,'stable13',False):
+        # Recurrent exchange sees every legal action in original batch order.
+        # Only the move network needs width buckets.
+        import fast_board
+        trunk=fast_board.forward(net,b,a,tokens=True,actions=ids)
     start=0
     for end,width in splits:
         ix=order[start:end]
         data=tuple(t[:,:width].index_select(0,ix) for t in info)
-        chunks.append(fast_readout.forward(net,b.index_select(0,ix),a.index_select(0,ix),data,True,mod,mode))
+        context=None
+        if trunk is not None:
+            dense,value,z,traces=trunk
+            def get(x):return x.index_select(0,ix)
+            sub=[(get(l[:,:width]),get(m),get(v[:,:width])) for l,m,v in traces]
+            context=(get(dense),get(value),get(z),sub)
+        chunks.append(fast_readout.forward(net,b.index_select(0,ix),a.index_select(0,ix),data,True,mod,mode,context))
         start=end
     def join(xs,key=()):
         first=xs[0]

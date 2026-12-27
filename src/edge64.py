@@ -9,6 +9,10 @@ class Fused(torch.autograd.Function):
         tensors=(*(t.transpose(1,2).contiguous() for t in (q,k,v)),b.contiguous(),e.contiguous(),g.contiguous())
         ctx.mod=mod
         ctx.save_for_backward(*tensors)
+        if getattr(mod,'stable13',False):
+            bias=torch.empty_like(tensors[3])
+            mod('edge_bias',bias.numel(),*tensors[3:],bias)
+            return torch.nn.functional.scaled_dot_product_attention(q,k,v,bias)
         out=torch.empty_like(tensors[0])
         mod('edge_fwd',4*n,*tensors,out)
         return out.transpose(1,2)

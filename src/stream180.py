@@ -20,7 +20,11 @@ def catalog(root,total,pin):
 def plan(d,seed,skip=0):
     require(0<=skip<=d['total'] and skip%BATCH==0,'Bad resume offset')
     from mixing import blocks
-    order=blocks(len(d['hashes']),seed).ravel()
+    base=blocks(len(d['hashes']),seed)
+    if '_balanced' in d:
+        from balance import validate
+        base=validate(d['_balanced'],base)
+    order=base.ravel()
     for j in range(0,len(order),12):
         group=order[j:j+12]
         n=len(group)*d['shard']
@@ -43,7 +47,6 @@ def load(root,d,group):
     schema=blank(1)
     data={k:np.empty((len(group)*d['shard'],*schema[k].shape[1:]),schema[k].dtype) for k in FIELDS}
     data['route']=np.empty((len(group)*d['shard'],12),'u1')
-    from pairs import lookup
     for j,k in enumerate(group):
         path=Path(root)/f'{k:06d}.npz'
         with path.open('rb') as f:
@@ -52,7 +55,11 @@ def load(root,d,group):
             with np.load(f,allow_pickle=False) as z:
                 require(set(z.files)==set(FIELDS)|({'route'} if k>=d['embedded_from'] else set()),'Unexpected fields')
                 for name,arr in data.items():
-                    a=lookup(z['line']) if name=='route' and k<d['embedded_from'] else z[name]
+                    if name=='route' and k<d['embedded_from']:
+                        from pairs import lookup
+                        a=lookup(z['line'])
+                    else:
+                        a=z[name]
                     require(a.shape==(d['shard'],*arr.shape[1:]) and a.dtype==arr.dtype,'Bad field '+name)
                     arr[j*d['shard']:(j+1)*d['shard']]=a
     return data
@@ -73,7 +80,6 @@ def fetch(trainer,rows,device,training=False):
     import torch
     a=[torch.as_tensor(x.astype(np.float32 if k in ('pol_p','value') else np.int64),device=device) for k,x in zip(CORE+AUX,rows)]
     a[2].masked_fill_(a[2]==65535,0)
-    from pairs import lookup
     extra=rows[-2] if training else np.full((len(rows[0]),12),64,np.int32)
     a.append(torch.as_tensor(extra,device=device,dtype=torch.long))
     # Keep the legacy slot neutral. Neither pilot uses old V23 review targets.

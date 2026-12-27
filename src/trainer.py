@@ -1,5 +1,5 @@
 from recipe import write,replace_file
-import schedule,recovery
+import schedule,recovery,secondary
 import dataset,json,hashlib,itertools
 import time,shutil,math
 from pathlib import Path
@@ -37,28 +37,19 @@ def development(net,device,amp,limit=None):
     finally:net.train(old)
 
 def execution(net,backend,small):
+    if backend=='metal13' and not small:
+        from functools import partial
+        import metal_backend,staging,stable13
+        return stable13.configure(metal_backend.Dispatch(net,batch_loss)),partial(staging.pipeline,verify=True)
+    if backend=='faithful':
+        from faithful import execution as aligned
+        return aligned(net,batch_loss,small)
     if backend=='stock' or small:
         return replay.ScaleDispatch(net,batch_loss,small),fast.pipeline
     if backend!='metal':raise ValueError('Unknown backend')
     from metal_backend import Dispatch
     from staging import pipeline
-    import sparse
-    graph=Dispatch(net,batch_loss)
-    graph.mod.edge64=True
-    graph.mod.extended=False
-    graph.combined_check=True
-    import packed
-    packed.setup(graph.mod)
-    graph.mod.anchor=True
-    graph.mod.bundle=True
-    graph.mod.incident=True
-    graph.mod.planes=True
-    graph.mod.square12=True
-    graph.mod.vote12=True
-    graph.mod.affinity12=True
-    graph.mod.ledger12=True
-    sparse.setup(graph.mod)
-    return graph,lambda batches:pipeline(batches,verify=True)
+    return Dispatch(net,batch_loss),pipeline
 
 def optimizers(net,backend):
     matrix,other=[],[]
@@ -68,13 +59,13 @@ def optimizers(net,backend):
     if backend=='metal':
         from metal_backend import GraphMuon
         muon=GraphMuon
-    elif backend!='stock':raise ValueError('Unknown backend')
+    elif backend not in ('stock','faithful','metal13'):raise ValueError('Unknown backend')
     return [muon(matrix,lr=.02,weight_decay=0),torch.optim.AdamW(other,lr=.003,weight_decay=0)]
 
 def backward_batch(net,graph,tr):
     avg,diagnostics=graph(tr)
     if getattr(graph,'combined_check',False) and graph.packed:
-        if not graph.graph.finite.item():raise FloatingPointError('Nonfinite gradient or loss')
+        if not graph.graph.finite.item():raise FloatingPointError('Nonfinite packed batch')
         return avg,diagnostics
     if not math.isfinite(avg.item()):raise RuntimeError('Nonfinite loss')
     if hasattr(graph,'check'):graph.check()
@@ -120,6 +111,8 @@ def train(kind,total,micro,out,report,stop,device='cuda',batch=500,limit=None,ep
     steps=per_epoch*epochs
     if steps!=schedule.STEPS:raise ValueError('Step count')
     average={}
+    diagnostic=secondary.Secondary()
+    secondary_file=None
     # Resume files stay on the station, never read a serialized optimizer from the bridge.
     private=Path(state_dir or '.station-state')
     private.mkdir(exist_ok=True,parents=True)
@@ -129,14 +122,16 @@ def train(kind,total,micro,out,report,stop,device='cuda',batch=500,limit=None,ep
     previous_seconds=0.0
     previous=state.with_suffix('.previous')
     own=state.exists() or previous.exists()
+    from_backup=False
     if resume and own:
-        saved=recovery.load(state)
+        saved,from_backup=recovery.load(state,with_origin=True)
         if len(saved['opts'])!=len(opts):raise ValueError('Optimizer count')
         net.load_state_dict(saved['model'])
         for opt,values in zip(opts,saved['opts']):opt.load_state_dict(values)
         first=saved['step']
         if type(first)!=int or not 0<=first<=steps:raise ValueError('Invalid resume step')
         average=schedule.recover(saved['average'],net,first)
+        diagnostic=secondary.Secondary(first,saved['secondary'],net)
         previous_seconds=saved['elapsed']
         torch.set_rng_state(saved['rng'])
         if cuda and saved['gpu'] is not None:torch.cuda.set_rng_state(saved['gpu'])
@@ -145,6 +140,7 @@ def train(kind,total,micro,out,report,stop,device='cuda',batch=500,limit=None,ep
     elif state.exists():
         state.unlink()
     def snapshot(step):
+        nonlocal from_backup,secondary_file
         if step%20000==0:
             tag=f'raw-{step//2000}M'
             dst=out/(tag+'.safetensors')
@@ -152,12 +148,14 @@ def train(kind,total,micro,out,report,stop,device='cuda',batch=500,limit=None,ep
             save_file(net.state_dict(),str(tmp))
             replace_file(tmp,dst)
             write(out/(tag+'.json'),dict(step=step,sha=dataset.digest(dst),revision=revision))
-        payload=dict(elapsed=previous_seconds+time.monotonic()-started,model=net.state_dict(),opts=[o.state_dict() for o in opts],step=step,average=average,
+        payload=dict(elapsed=previous_seconds+time.monotonic()-started,model=net.state_dict(),opts=[o.state_dict() for o in opts],step=step,average=average,secondary=diagnostic.state(),
                         rng=torch.get_rng_state(),gpu=torch.cuda.get_rng_state() if cuda else None)
-        recovery.save(state,payload)
+        recovery.save(state,payload,preserve_backup=from_backup)
+        from_backup=False
         # Recovery stays local. Publish weights to the SMB folder only once,
         # at the last update. Readers must wait for done.json.
         if step==steps:
+            secondary_file=diagnostic.publish(net,out)
             staging=out/'weights.tmp'
             save_file(schedule.published(net,average),str(staging))
             replace_file(staging,out/'model.safetensors')
@@ -193,6 +191,7 @@ def train(kind,total,micro,out,report,stop,device='cuda',batch=500,limit=None,ep
         advance(opts,s+1)
         completed=s+1
         schedule.accumulate(average,net,completed)
+        diagnostic.observe(net,completed)
         seen=completed*batch
         interval=max(5,steps//2400)
         if s%interval==0 or s+1==steps or s%5==0 and steps>6000 and s<100:
@@ -227,6 +226,9 @@ def train(kind,total,micro,out,report,stop,device='cuda',batch=500,limit=None,ep
         report('Validating moves',1)
         n=len(va[0]) if not limit else limit
         last_acc=sum(correct(slice(i,min(n,i+micro))) for i in range(0,n,micro)).item()/n
+        if secondary_file is None:raise RuntimeError('Missing diagnostic export')
+        net.load_state_dict(schedule.published(net,diagnostic.values))
+        write(out/'development-secondary.json',development(net,device,False))
         net.load_state_dict(schedule.published(net,average))
         write(out/'development-final.json',development(net,device,False))
         acc=sum(correct(slice(i,min(n,i+micro))) for i in range(0,n,micro)).item()/n
@@ -235,12 +237,14 @@ def train(kind,total,micro,out,report,stop,device='cuda',batch=500,limit=None,ep
             if stop.is_set(): raise InterruptedError('Stopped during puzzles')
             with torch.autocast(device,dtype=torch.bfloat16,enabled=cuda):
                 return net(b.to(device),a.to(device))
-        score,bands=puzzle_accuracy(Engine(predict,batch=micro),str(dataset.ROOT/'data/puzzles.csv'),limit,out/'solutions.json')
+        score,bands=puzzle_accuracy(Engine(predict,batch=micro),str(dataset.ROOT/'data/puzzles.csv'),limit,out/'solutions.json',out/'failures.json')
+        from solve_report import breakdown
+        write(out/'solve-report.json',breakdown(dataset.ROOT/'data/puzzles.csv',out))
         subsets=np.load(dataset.ROOT/'subsets.npz')
         sel=subsets['validation_keep']
         clean=sum(correct(z) for z in np.array_split(sel,60)).item()/len(sel)
         solved=np.array(json.loads((out/'solutions.json').read_text()))
-        write(out/'metrics.json',dict(validation_subset=clean,dm_any=float(solved[subsets["dm_any_keep"]].mean()),dm_solver=float(solved[subsets["dm_solver_keep"]].mean()),checkpoint=dataset.digest(out/'model.safetensors'),training_seconds=elapsed,positions_per_second=steps*batch/elapsed,raw=acc,last_top1=last_acc,average_from=schedule.FIRST,updates=steps,puzzles=score,bands=bands,eval_micro=micro,backend=backend,dispatch=dispatch,micro_max=100 if small else (500 if backend=='metal' else 200),positions=total,epochs=epochs,examples=steps*batch,shared_examples=0,parameters=sum(x.numel() for x in net.parameters())))
+        write(out/'metrics.json',dict(validation_subset=clean,dm_any=float(solved[subsets["dm_any_keep"]].mean()),dm_solver=float(solved[subsets["dm_solver_keep"]].mean()),checkpoint=dataset.digest(out/'model.safetensors'),training_seconds=elapsed,positions_per_second=steps*batch/elapsed,raw=acc,last_top1=last_acc,secondary=secondary_file,average_from=schedule.FIRST,updates=steps,puzzles=score,bands=bands,eval_micro=micro,backend=backend,dispatch=dispatch,micro_max=100 if small else (500 if backend in ('metal','metal13') else 200),positions=total,epochs=epochs,examples=steps*batch,shared_examples=0,parameters=sum(x.numel() for x in net.parameters())))
         state.unlink(missing_ok=True)
         previous.unlink(missing_ok=True)
         for suffix in ('.sha256','.previous-sha'):state.with_suffix(suffix).unlink(missing_ok=True)

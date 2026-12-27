@@ -48,7 +48,8 @@ def penalties(parts,ds,y):
     logits=parts[0]
     # Bounded derivative. Do not regress a cross-depth score as an exact gap.
     margin=logits.gather(1,win)-logits.gather(1,y[:,1:2])
-    ranking=.30*(F.softplus(.5-margin)*legal).mean()
+    from capture_focus import loss as capture_loss
+    ranking=capture_loss(ds,y,legal,margin)
     _,_,src,dst,mix=parts[-1]
     reply=.035*(joint_nll(src,dst,mix,col,y[:,3:4],y[:,4:5])*seen).mean()
     return ranking,reply
