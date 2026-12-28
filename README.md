@@ -59,9 +59,11 @@ Recompute the table from the repository root with Python 3.10+ on any CPU.
 python benchmarks/metal13/verify.py
 ```
 
-## Rook 1.0 progress
+## Rook 1.0 results
 
-**27 December 2026 · Training in progress.** Rook 1.0 passed 53.9M of 180M positions at roughly 3,716 positions/s on an 8 GB RTX 5060 Ti using Metal 13. This interim rate includes optimizer steps and checkpointing. Final puzzle and match results are pending.
+**28 December 2026 · Training complete.** Rook 1.0 scored **53.31% against Pawn** and **53.89% against Hinge** over 8,192 held-out searchless games per opponent. Each draw counts for half a point. Rook solved **7,952 of 10,000 DeepMind puzzles**, 248 short of the 82% goal.
+
+One pass over 180M positions took 13h 16m on an 8 GB RTX 5060 Ti with Metal 13. The trainer averaged 3,769 positions/s across 360,000 updates, including optimizer steps and periodic saves. [Match records, confidence intervals and puzzle breakdown](https://github.com/ihavegoodnameiscool/Rook/blob/main/docs/results.md).
 
 ## Metal 12 research archive
 
